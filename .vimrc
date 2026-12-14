@@ -21,7 +21,58 @@ if !isdirectory(expand('~/.vim/undo'))
 endif
 set undodir=~/.vim/undo
 
-" --- Clipboard ---
+" --- Clipboard (termasuk dukungan Vim 9.2 +clipboard_provider tanpa gvim) ---
+if !has('clipboard') && has('clipboard_provider')
+    function! s:ExtClipCopy(cmd_clip, cmd_prim, reg, type, lines) abort
+        let l:cmd = (a:reg ==# '+') ? a:cmd_clip : a:cmd_prim
+        let l:text = join(a:lines, "\n") . (a:type ==# 'V' ? "\n" : '')
+        silent call system(l:cmd . ' >/dev/null 2>&1', l:text)
+    endfunction
+
+    function! s:ExtClipPaste(cmd_clip, cmd_prim, reg) abort
+        let l:cmd = (a:reg ==# '+') ? a:cmd_clip : a:cmd_prim
+        silent let l:raw = system(l:cmd . ' 2>/dev/null')
+        if v:shell_error
+            return ['', []]
+        endif
+        let l:type = (l:raw =~# "\n$") ? 'V' : 'v'
+        let l:lines = split(l:raw, "\n", 1)
+        if l:type ==# 'V' && !empty(l:lines) && l:lines[-1] ==# ''
+            call remove(l:lines, -1)
+        endif
+        return [l:type, l:lines]
+    endfunction
+
+    let v:clipproviders['xsel'] = {
+        \ 'available': {-> !empty($DISPLAY) && executable('xsel')},
+        \ 'copy':  {'+': {r, t, l -> s:ExtClipCopy('xsel -ib', 'xsel -ip', r, t, l)},
+        \           '*': {r, t, l -> s:ExtClipCopy('xsel -ib', 'xsel -ip', r, t, l)}},
+        \ 'paste': {'+': {r -> s:ExtClipPaste('xsel -ob', 'xsel -op', r)},
+        \           '*': {r -> s:ExtClipPaste('xsel -ob', 'xsel -op', r)}},
+        \ }
+    let v:clipproviders['xclip'] = {
+        \ 'available': {-> !empty($DISPLAY) && executable('xclip')},
+        \ 'copy':  {'+': {r, t, l -> s:ExtClipCopy('xclip -in -selection clipboard', 'xclip -in -selection primary', r, t, l)},
+        \           '*': {r, t, l -> s:ExtClipCopy('xclip -in -selection clipboard', 'xclip -in -selection primary', r, t, l)}},
+        \ 'paste': {'+': {r -> s:ExtClipPaste('xclip -out -selection clipboard', 'xclip -out -selection primary', r)},
+        \           '*': {r -> s:ExtClipPaste('xclip -out -selection clipboard', 'xclip -out -selection primary', r)}},
+        \ }
+    let v:clipproviders['wl'] = {
+        \ 'available': {-> !empty($WAYLAND_DISPLAY) && executable('wl-copy') && executable('wl-paste')},
+        \ 'copy':  {'+': {r, t, l -> s:ExtClipCopy('wl-copy', 'wl-copy --primary', r, t, l)},
+        \           '*': {r, t, l -> s:ExtClipCopy('wl-copy', 'wl-copy --primary', r, t, l)}},
+        \ 'paste': {'+': {r -> s:ExtClipPaste('wl-paste --no-newline', 'wl-paste --primary --no-newline', r)},
+        \           '*': {r -> s:ExtClipPaste('wl-paste --no-newline', 'wl-paste --primary --no-newline', r)}},
+        \ }
+    let v:clipproviders['mac'] = {
+        \ 'available': {-> has('macunix') && executable('pbcopy') && executable('pbpaste')},
+        \ 'copy':  {'+': {r, t, l -> s:ExtClipCopy('pbcopy', 'pbcopy', r, t, l)},
+        \           '*': {r, t, l -> s:ExtClipCopy('pbcopy', 'pbcopy', r, t, l)}},
+        \ 'paste': {'+': {r -> s:ExtClipPaste('pbpaste', 'pbpaste', r)},
+        \           '*': {r -> s:ExtClipPaste('pbpaste', 'pbpaste', r)}},
+        \ }
+    set clipmethod=wl,xsel,xclip,mac
+endif
 set clipboard=unnamedplus
 
 " --- Indentation (2 spaces like Neovim) ---
